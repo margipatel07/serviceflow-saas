@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-canvas: #090A0F;
+  --bg-sidebar: #0B0D14;
+  --bg-surface: #131722;
+  --bg-drawer: #161B28;
+  --border-subtle: #1E2433;
+  --accent-indigo: #6366F1;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: #f1f5f9;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}

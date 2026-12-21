@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { AppShell, type NavTab } from './components/layout/AppShell';
 import { apiRequest, type AuthSession } from './api/client';
 
@@ -68,7 +68,7 @@ export function App() {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
-  const [members, setMembers] = useState<MemberItem[]>([]);
+  const [, setMembers] = useState<MemberItem[]>([]);
 
   // Quick Book state
   const [bookingTitle, setBookingTitle] = useState('');
@@ -425,7 +425,7 @@ export function App() {
             </div>
             <div className="mt-6 flex justify-between text-sm">
               <span>
-                {lineDesc} × {lineQty}
+                {lineDesc} Ã— {lineQty}
               </span>
               <span className="font-medium">${previewSubtotal.toFixed(2)}</span>
             </div>

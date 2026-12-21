@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+﻿import { useState, type ReactNode } from 'react';
 import { Calendar, FileText, LayoutDashboard, Sparkles, Building2 } from 'lucide-react';
-import type { AuthSession } from '../../lib/api';
+import type { AuthSession } from '../../api/client';
 import { AiAssistantDrawer } from '../ui/AiAssistantDrawer';
 
 export type NavTab = 'overview' | 'calendar' | 'invoices';

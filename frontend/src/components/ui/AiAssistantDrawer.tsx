@@ -1,6 +1,6 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Sparkles, X, Send } from 'lucide-react';
-import { apiRequest, type AuthSession } from '../../lib/api';
+import { apiRequest, type AuthSession } from '../../api/client';
 
 interface AiAssistantDrawerProps {
   open: boolean;

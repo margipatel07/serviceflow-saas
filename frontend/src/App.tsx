@@ -1,0 +1,449 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AppShell, type NavTab } from './components/layout/AppShell';
+import { apiRequest, type AuthSession } from './api/client';
+
+interface ServiceItem {
+  id: string;
+  name: string;
+  duration_minutes: number;
+  price: number;
+}
+
+interface AppointmentItem {
+  id: string;
+  title: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+}
+
+interface InvoiceLine {
+  description: string;
+  quantity: number;
+  unit_price: number;
+}
+
+interface InvoiceItem {
+  id: string;
+  invoice_number: string;
+  doc_type: 'quote' | 'invoice';
+  status: string;
+  items: InvoiceLine[];
+  subtotal: number;
+  tax_rate: number;
+  total: number;
+}
+
+interface MemberItem {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+}
+
+const WORKSPACES = [
+  {
+    id: 'apex',
+    name: 'Apex Wellness Studio',
+    slug: 'apex-wellness-studio',
+    defaultEmail: 'admin@apexwellness.io',
+  },
+  {
+    id: 'metro',
+    name: 'Metro Auto Care',
+    slug: 'metro-auto-care',
+    defaultEmail: 'admin@metroautocare.io',
+  },
+];
+
+export function App() {
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [email, setEmail] = useState('admin@apexwellness.io');
+  const [password, setPassword] = useState('ServiceFlow@2026');
+  const [tenantSlug, setTenantSlug] = useState('apex-wellness-studio');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+  const [members, setMembers] = useState<MemberItem[]>([]);
+
+  // Quick Book state
+  const [bookingTitle, setBookingTitle] = useState('');
+  const [selectedServiceId, setSelectedServiceId] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+
+  // Split-screen Invoice Builder state
+  const [docType, setDocType] = useState<'quote' | 'invoice'>('invoice');
+  const [taxRate, setTaxRate] = useState(18);
+  const [lineDesc, setLineDesc] = useState('Consultation Session');
+  const [lineQty, setLineQty] = useState(1);
+  const [linePrice, setLinePrice] = useState(150);
+
+  async function loginToWorkspace(targetEmail: string, targetPassword: string, targetSlug: string) {
+    setLoading(true);
+    setAuthError(null);
+    try {
+      const tokenData = await apiRequest<AuthSession>('/auth/login/json', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: targetEmail,
+          password: targetPassword,
+          tenant_slug: targetSlug,
+        }),
+      });
+      setSession(tokenData);
+      setTenantSlug(targetSlug);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadWorkspaceData(activeSession: AuthSession) {
+    try {
+      const [svc, appts, invs, mems] = await Promise.all([
+        apiRequest<ServiceItem[]>('/services', {}, activeSession),
+        apiRequest<AppointmentItem[]>('/appointments', {}, activeSession),
+        apiRequest<InvoiceItem[]>('/invoices', {}, activeSession),
+        apiRequest<MemberItem[]>('/tenants/members', {}, activeSession),
+      ]);
+      setServices(svc);
+      setAppointments(appts);
+      setInvoices(invs);
+      setMembers(mems);
+
+      if (svc[0] && !selectedServiceId) setSelectedServiceId(svc[0].id);
+      const customer = mems.find((m) => m.role === 'customer') || mems[0];
+      if (customer) setSelectedCustomerId(customer.id);
+    } catch {
+      // Keep existing state if a role lacks read access
+    }
+  }
+
+  useEffect(() => {
+    if (session) {
+      void loadWorkspaceData(session);
+    }
+  }, [session]);
+
+  function handleWorkspaceSwitch(slug: string) {
+    const ws = WORKSPACES.find((w) => w.slug === slug);
+    const nextEmail = ws?.defaultEmail || email;
+    setEmail(nextEmail);
+    void loginToWorkspace(nextEmail, password, slug);
+  }
+
+  async function handleCreateBooking(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !bookingTitle.trim() || !selectedCustomerId) return;
+
+    const now = new Date();
+    const startsAt = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+    const endsAt = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
+
+    await apiRequest<AppointmentItem>(
+      '/appointments',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          customer_id: selectedCustomerId,
+          service_id: selectedServiceId || null,
+          title: bookingTitle.trim(),
+          starts_at: startsAt,
+          ends_at: endsAt,
+        }),
+      },
+      session
+    );
+    setBookingTitle('');
+    await loadWorkspaceData(session);
+  }
+
+  async function handleCreateInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !selectedCustomerId) return;
+
+    await apiRequest<InvoiceItem>(
+      '/invoices',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          customer_id: selectedCustomerId,
+          doc_type: docType,
+          tax_rate: taxRate,
+          items: [
+            {
+              description: lineDesc,
+              quantity: Number(lineQty),
+              unit_price: Number(linePrice),
+            },
+          ],
+        }),
+      },
+      session
+    );
+    await loadWorkspaceData(session);
+  }
+
+  const previewSubtotal = useMemo(
+    () => Number((lineQty * linePrice).toFixed(2)),
+    [lineQty, linePrice]
+  );
+  const previewTotal = useMemo(
+    () => Number((previewSubtotal * (1 + taxRate / 100)).toFixed(2)),
+    [previewSubtotal, taxRate]
+  );
+
+  if (!session) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#090A0F] p-6 text-slate-100">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void loginToWorkspace(email, password, tenantSlug);
+          }}
+          className="w-full max-w-md space-y-4 rounded-2xl border border-[#1E2433] bg-[#131722] p-7 shadow-2xl"
+        >
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+              ServiceFlow SaaS
+            </p>
+            <h1 className="mt-1 text-xl font-semibold text-white">Sign in to Workspace</h1>
+          </div>
+
+          <label className="block text-xs text-slate-400">
+            Workspace
+            <select
+              value={tenantSlug}
+              onChange={(e) => {
+                const slug = e.target.value;
+                setTenantSlug(slug);
+                const ws = WORKSPACES.find((w) => w.slug === slug);
+                if (ws) setEmail(ws.defaultEmail);
+              }}
+              className="mt-1 w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-slate-100"
+            >
+              {WORKSPACES.map((ws) => (
+                <option key={ws.id} value={ws.slug}>
+                  {ws.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block text-xs text-slate-400">
+            Email
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-slate-100"
+            />
+          </label>
+
+          <label className="block text-xs text-slate-400">
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-slate-100"
+            />
+          </label>
+
+          {authError && (
+            <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+              {authError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-lg bg-[#6366F1] py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {loading ? 'Signing in...' : 'Continue'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <AppShell
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      session={session}
+      workspaces={WORKSPACES}
+      onWorkspaceSwitch={handleWorkspaceSwitch}
+    >
+      {activeTab === 'overview' && (
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-xl border border-[#1E2433] bg-[#131722] p-5">
+            <p className="text-xs text-slate-400">Active Services</p>
+            <p className="mt-2 text-2xl font-semibold text-white">{services.length}</p>
+          </div>
+          <div className="rounded-xl border border-[#1E2433] bg-[#131722] p-5">
+            <p className="text-xs text-slate-400">Scheduled Bookings</p>
+            <p className="mt-2 text-2xl font-semibold text-white">{appointments.length}</p>
+          </div>
+          <div className="rounded-xl border border-[#1E2433] bg-[#131722] p-5">
+            <p className="text-xs text-slate-400">Quotes & Invoices</p>
+            <p className="mt-2 text-2xl font-semibold text-white">{invoices.length}</p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'calendar' && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <form
+            onSubmit={handleCreateBooking}
+            className="space-y-3 rounded-xl border border-[#1E2433] bg-[#131722] p-5"
+          >
+            <h2 className="text-sm font-semibold text-white">Quick Book</h2>
+            <input
+              type="text"
+              value={bookingTitle}
+              onChange={(e) => setBookingTitle(e.target.value)}
+              placeholder="Appointment title"
+              className="w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+            />
+            <select
+              value={selectedServiceId}
+              onChange={(e) => setSelectedServiceId(e.target.value)}
+              className="w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+            >
+              {services.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} (${s.price})
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-[#6366F1] py-2 text-sm font-medium text-white hover:bg-indigo-500"
+            >
+              Create Booking
+            </button>
+          </form>
+
+          <div className="space-y-3 lg:col-span-2">
+            {appointments.map((appt) => (
+              <div
+                key={appt.id}
+                className="flex items-center justify-between rounded-xl border border-[#1E2433] bg-[#131722] p-4"
+              >
+                <div>
+                  <p className="text-sm font-medium text-white">{appt.title}</p>
+                  <p className="text-xs text-slate-400">
+                    {new Date(appt.starts_at).toLocaleString()}
+                  </p>
+                </div>
+                <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs text-indigo-300">
+                  {appt.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'invoices' && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <form
+            onSubmit={handleCreateInvoice}
+            className="space-y-3 rounded-xl border border-[#1E2433] bg-[#131722] p-5"
+          >
+            <h2 className="text-sm font-semibold text-white">Quote & Invoice Builder</h2>
+            <div className="flex gap-2">
+              {(['quote', 'invoice'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setDocType(type)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize ${
+                    docType === type
+                      ? 'bg-[#6366F1] text-white'
+                      : 'bg-[#090A0F] text-slate-400 border border-[#1E2433]'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={lineDesc}
+              onChange={(e) => setLineDesc(e.target.value)}
+              className="w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                min={1}
+                value={lineQty}
+                onChange={(e) => setLineQty(Number(e.target.value))}
+                className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={0}
+                value={linePrice}
+                onChange={(e) => setLinePrice(Number(e.target.value))}
+                className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={taxRate}
+                onChange={(e) => setTaxRate(Number(e.target.value))}
+                className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-[#6366F1] py-2 text-sm font-medium text-white hover:bg-indigo-500"
+            >
+              Save {docType === 'quote' ? 'Quote' : 'Invoice'}
+            </button>
+          </form>
+
+          <div className="rounded-xl bg-white p-8 text-slate-900 shadow-xl">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
+                  Live A4 Preview
+                </p>
+                <h3 className="text-xl font-bold capitalize">{docType}</h3>
+              </div>
+              <p className="text-sm text-slate-500">{session.tenant_slug}</p>
+            </div>
+            <div className="mt-6 flex justify-between text-sm">
+              <span>
+                {lineDesc} × {lineQty}
+              </span>
+              <span className="font-medium">${previewSubtotal.toFixed(2)}</span>
+            </div>
+            <div className="mt-6 border-t border-slate-200 pt-4 text-sm space-y-1">
+              <div className="flex justify-between text-slate-600">
+                <span>Tax ({taxRate}%)</span>
+                <span>${(previewTotal - previewSubtotal).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-base font-bold">
+                <span>Total</span>
+                <span>${previewTotal.toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}
+
+export default App;

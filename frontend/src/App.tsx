@@ -68,6 +68,8 @@ export function App() {
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+  const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
   const [, setMembers] = useState<MemberItem[]>([]);
 
   // Quick Book state
@@ -165,28 +167,41 @@ export function App() {
 
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
-    if (!session || !selectedCustomerId) return;
-
-    await apiRequest<InvoiceItem>(
-      '/invoices',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          customer_id: selectedCustomerId,
-          doc_type: docType,
-          tax_rate: taxRate,
-          items: [
-            {
-              description: lineDesc,
-              quantity: Number(lineQty),
-              unit_price: Number(linePrice),
-            },
-          ],
-        }),
-      },
-      session
-    );
-    await loadWorkspaceData(session);
+    setInvoiceNotice(null);
+    setInvoiceError(null);
+    if (!session) {
+      setInvoiceError('Please sign in first.');
+      return;
+    }
+    if (!selectedCustomerId) {
+      setInvoiceError('No customer selected for this tenant.');
+      return;
+    }
+    try {
+      const created = await apiRequest<InvoiceItem>(
+        '/invoices',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            customer_id: selectedCustomerId,
+            doc_type: docType,
+            tax_rate: Number(taxRate),
+            items: [
+              {
+                description: lineDesc.trim() || 'Service Item',
+                quantity: Number(lineQty),
+                unit_price: Number(linePrice),
+              },
+            ],
+          }),
+        },
+        session
+      );
+      await loadWorkspaceData(session);
+      setInvoiceNotice(`Saved ${created.doc_type} (${created.invoice_number}).`);
+    } catch (err) {
+      setInvoiceError(err instanceof Error ? err.message : 'Failed to save quote/invoice.');
+    }
   }
 
   const previewSubtotal = useMemo(
@@ -261,6 +276,8 @@ export function App() {
             </p>
           )}
 
+                    {invoiceError && <p className="text-xs text-rose-400">{invoiceError}</p>}
+          {invoiceNotice && <p className="text-xs text-emerald-400">{invoiceNotice}</p>}
           <button
             type="submit"
             disabled={loading}

@@ -69,13 +69,16 @@ async def create_invoice(
     db.add(invoice)
     await db.flush()
 
-    await queue_email(
-        db=db,
-        tenant_id=tenant_id,
-        recipient_email=customer.email,
-        subject=f"New {payload.doc_type.title()}: {invoice_number}",
-        body_preview=f"Total amount: {total:.2f}",
-    )
+    try:
+        await queue_email(
+            db=db,
+            tenant_id=tenant_id,
+            recipient_email=customer.email,
+            subject=f"New {payload.doc_type.title()}: {invoice_number}",
+            body_preview=f"Total amount: {total:.2f}",
+        )
+    except Exception as exc:
+        print(f"[WARN] queue_email failed: {exc}")
 
     await db.commit()
     await db.refresh(invoice)

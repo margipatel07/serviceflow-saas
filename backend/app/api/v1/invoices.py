@@ -13,6 +13,14 @@ from app.services.email_service import queue_email
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
 
+ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
+    "draft": {"sent", "void", "cancelled"},
+    "sent": {"paid", "void", "cancelled"},
+    "paid": {"void"},
+    "void": set(),
+    "cancelled": set(),
+}
+
 
 @router.get("", response_model=list[InvoiceResponse])
 async def list_invoices(
@@ -23,7 +31,7 @@ async def list_invoices(
     query = select(Invoice).where(Invoice.tenant_id == tenant_id)
     if current_user.role == "customer":
         query = query.where(Invoice.customer_id == current_user.id)
-    result = await db.execute(query.order_by(Invoice.issued_at.desc()))
+    result = await db.execute(query.order_by(Invoice.issued_at.desc(), Invoice.id.desc()))
     return list(result.scalars().all())
 
 
@@ -104,7 +112,44 @@ async def update_invoice_status(
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
-    invoice.status = payload.status
-    await db.commit()
-    await db.refresh(invoice)
+    next_status = payload.status.lower()
+    if next_status != invoice.status:
+        allowed = ALLOWED_STATUS_TRANSITIONS.get(invoice.status, set())
+        if next_status not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Cannot transition invoice from '{invoice.status}' to '{next_status}'",
+            )
+        invoice.status = next_status
+        await db.commit()
+        await db.refresh(invoice)
+
     return invoice
+
+
+@router.delete(
+    "/{invoice_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_roles("admin", "staff"))],
+)
+async def delete_draft_invoice(
+    invoice_id: uuid.UUID,
+    tenant_id: Annotated[uuid.UUID, Depends(get_active_tenant_id)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    invoice = (
+        await db.execute(
+            select(Invoice).where(Invoice.id == invoice_id, Invoice.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
+    if not invoice:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    if invoice.status != "draft":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only draft quotes/invoices can be deleted; void or cancel issued records instead.",
+        )
+
+    await db.delete(invoice)
+    await db.commit()

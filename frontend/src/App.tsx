@@ -71,6 +71,7 @@ export function App() {
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
   const [isSavingInvoice, setIsSavingInvoice] = useState(false);
+  const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
   const [, setMembers] = useState<MemberItem[]>([]);
 
   // Quick Book state
@@ -208,6 +209,55 @@ export function App() {
       setInvoiceError(err instanceof Error ? err.message : 'Failed to save quote/invoice.');
     } finally {
       setIsSavingInvoice(false);
+    }
+  }
+
+  async function handleVoidInvoice(inv: InvoiceItem) {
+    if (!session || busyInvoiceId) return;
+    setInvoiceNotice(null);
+    setInvoiceError(null);
+    setBusyInvoiceId(inv.id);
+    try {
+      await apiRequest<InvoiceItem>(
+        `/invoices/${inv.id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'void' }),
+        },
+        session
+      );
+      await loadWorkspaceData(session);
+      setInvoiceNotice(`Marked ${inv.invoice_number} as void.`);
+    } catch (err) {
+      setInvoiceError(err instanceof Error ? err.message : 'Failed to void record.');
+    } finally {
+      setBusyInvoiceId(null);
+    }
+  }
+
+  async function handleDeleteDraft(inv: InvoiceItem) {
+    if (!session || busyInvoiceId) return;
+    if (inv.status !== 'draft') {
+      setInvoiceError('Only draft records can be deleted; use Void for issued records.');
+      return;
+    }
+    setInvoiceNotice(null);
+    setInvoiceError(null);
+    setBusyInvoiceId(inv.id);
+    try {
+      await apiRequest<void>(
+        `/invoices/${inv.id}`,
+        {
+          method: 'DELETE',
+        },
+        session
+      );
+      await loadWorkspaceData(session);
+      setInvoiceNotice(`Deleted draft ${inv.invoice_number}.`);
+    } catch (err) {
+      setInvoiceError(err instanceof Error ? err.message : 'Failed to delete draft.');
+    } finally {
+      setBusyInvoiceId(null);
     }
   }
 
@@ -523,19 +573,48 @@ export function App() {
                       <th className="py-2 pr-3">Type</th>
                       <th className="py-2 pr-3">Status</th>
                       <th className="py-2 pr-3 text-right">Total</th>
+                      <th className="py-2 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {invoices.map((inv) => (
-                      <tr key={inv.id} className="border-b border-[#1E2433]/60">
-                        <td className="py-2 pr-3 font-medium text-white">{inv.invoice_number}</td>
-                        <td className="py-2 pr-3 uppercase">{inv.doc_type}</td>
-                        <td className="py-2 pr-3">{inv.status}</td>
-                        <td className="py-2 pr-3 text-right">
-                          ${Number(inv.total ?? inv.subtotal).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
+                    {invoices.map((inv) => {
+                      const isBusy = busyInvoiceId === inv.id;
+                      const canVoid = inv.status === 'draft' || inv.status === 'sent';
+                      return (
+                        <tr key={inv.id} className="border-b border-[#1E2433]/60">
+                          <td className="py-2 pr-3 font-medium text-white">{inv.invoice_number}</td>
+                          <td className="py-2 pr-3 uppercase">{inv.doc_type}</td>
+                          <td className="py-2 pr-3">{inv.status}</td>
+                          <td className="py-2 pr-3 text-right">
+                            ${Number(inv.total ?? inv.subtotal).toFixed(2)}
+                          </td>
+                          <td className="py-2 text-right">
+                            <div className="inline-flex gap-2">
+                              {inv.status === 'draft' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDeleteDraft(inv)}
+                                  className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                              {canVoid && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleVoidInvoice(inv)}
+                                  className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                                >
+                                  Void
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

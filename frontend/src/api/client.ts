@@ -31,10 +31,30 @@ export async function apiRequest<T>(
     headers,
   });
 
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.detail || `Request failed (${res.status})`);
+  const text = await res.text();
+  let parsedBody: unknown = null;
+  if (text) {
+    try {
+      parsedBody = JSON.parse(text);
+    } catch {
+      parsedBody = text;
+    }
   }
 
-  return res.json() as Promise<T>;
+  if (!res.ok) {
+    const detail =
+      typeof parsedBody === 'object' &&
+      parsedBody !== null &&
+      'detail' in parsedBody &&
+      typeof (parsedBody as { detail?: unknown }).detail === 'string'
+        ? (parsedBody as { detail: string }).detail
+        : `Request failed (${res.status})`;
+    throw new Error(detail);
+  }
+
+  if (res.status === 204 || !text) {
+    return undefined as T;
+  }
+
+  return parsedBody as T;
 }

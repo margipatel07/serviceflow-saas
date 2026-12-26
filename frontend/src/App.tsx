@@ -70,6 +70,7 @@ export function App() {
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
+  const [isSavingInvoice, setIsSavingInvoice] = useState(false);
   const [, setMembers] = useState<MemberItem[]>([]);
 
   // Quick Book state
@@ -169,6 +170,8 @@ export function App() {
     e.preventDefault();
     setInvoiceNotice(null);
     setInvoiceError(null);
+
+    if (isSavingInvoice) return;
     if (!session) {
       setInvoiceError('Please sign in first.');
       return;
@@ -177,6 +180,8 @@ export function App() {
       setInvoiceError('No customer selected for this tenant.');
       return;
     }
+
+    setIsSavingInvoice(true);
     try {
       const created = await apiRequest<InvoiceItem>(
         '/invoices',
@@ -201,6 +206,8 @@ export function App() {
       setInvoiceNotice(`Saved ${created.doc_type} (${created.invoice_number}).`);
     } catch (err) {
       setInvoiceError(err instanceof Error ? err.message : 'Failed to save quote/invoice.');
+    } finally {
+      setIsSavingInvoice(false);
     }
   }
 
@@ -276,7 +283,7 @@ export function App() {
             </p>
           )}
 
-                    {invoiceError && <p className="text-xs text-rose-400">{invoiceError}</p>}
+          {invoiceError && <p className="text-xs text-rose-400">{invoiceError}</p>}
           {invoiceNotice && <p className="text-xs text-emerald-400">{invoiceNotice}</p>}
           <button
             type="submit"
@@ -343,6 +350,7 @@ export function App() {
             <button
               type="submit"
               className="w-full rounded-lg bg-[#6366F1] py-2 text-sm font-medium text-white hover:bg-indigo-500"
+              disabled={isSavingInvoice}
             >
               Create Booking
             </button>
@@ -370,94 +378,170 @@ export function App() {
       )}
 
       {activeTab === 'invoices' && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <form
-            onSubmit={handleCreateInvoice}
-            className="space-y-3 rounded-xl border border-[#1E2433] bg-[#131722] p-5"
-          >
-            <h2 className="text-sm font-semibold text-white">Quote & Invoice Builder</h2>
-            <div className="flex gap-2">
-              {(['quote', 'invoice'] as const).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setDocType(type)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize ${
-                    docType === type
-                      ? 'bg-[#6366F1] text-white'
-                      : 'bg-[#090A0F] text-slate-400 border border-[#1E2433]'
-                  }`}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-            <input
-              type="text"
-              value={lineDesc}
-              onChange={(e) => setLineDesc(e.target.value)}
-              className="w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="number"
-                min={1}
-                value={lineQty}
-                onChange={(e) => setLineQty(Number(e.target.value))}
-                className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
-              />
-              <input
-                type="number"
-                min={0}
-                value={linePrice}
-                onChange={(e) => setLinePrice(Number(e.target.value))}
-                className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
-              />
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={taxRate}
-                onChange={(e) => setTaxRate(Number(e.target.value))}
-                className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-[#6366F1] py-2 text-sm font-medium text-white hover:bg-indigo-500"
+        <>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form
+              onSubmit={handleCreateInvoice}
+              className="space-y-3 rounded-xl border border-[#1E2433] bg-[#131722] p-5"
             >
-              Save {docType === 'quote' ? 'Quote' : 'Invoice'}
-            </button>
-          </form>
+              <h2 className="text-sm font-semibold text-white">Quote & Invoice Builder</h2>
+              <div className="flex gap-2">
+                {(['quote', 'invoice'] as const).map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setDocType(type)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize ${
+                      docType === type
+                        ? 'bg-[#6366F1] text-white'
+                        : 'border border-[#1E2433] bg-[#090A0F] text-slate-400'
+                    }`}
+                  >
+                    {type}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={lineDesc}
+                onChange={(e) => setLineDesc(e.target.value)}
+                className="w-full rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+              />
+              <div className="grid grid-cols-3 gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLineQty((q) => Math.max(1, Number(q || 1) - 1))}
+                    className="rounded-lg border border-[#2A3246] bg-[#181D2B] px-3 py-2 text-sm font-semibold text-white hover:bg-[#232A3E]"
+                    aria-label="Decrease quantity"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    value={lineQty}
+                    onChange={(e) => setLineQty(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-20 rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-center text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLineQty((q) => Math.max(1, Number(q || 1) + 1))}
+                    className="rounded-lg border border-[#2A3246] bg-[#181D2B] px-3 py-2 text-sm font-semibold text-white hover:bg-[#232A3E]"
+                    aria-label="Increase quantity"
+                  >
+                    +
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  value={linePrice}
+                  onChange={(e) => setLinePrice(Number(e.target.value))}
+                  className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={taxRate}
+                  onChange={(e) => setTaxRate(Number(e.target.value))}
+                  className="rounded-lg border border-[#1E2433] bg-[#090A0F] px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#6366F1] py-2 text-sm font-medium text-white hover:bg-indigo-500"
+                disabled={isSavingInvoice}
+              >
+                Save {docType === 'quote' ? 'Quote' : 'Invoice'}
+              </button>
+            </form>
 
-          <div className="rounded-xl bg-white p-8 text-slate-900 shadow-xl">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-                  Live A4 Preview
-                </p>
-                <h3 className="text-xl font-bold capitalize">{docType}</h3>
+            <div className="rounded-xl bg-white p-8 text-slate-900 shadow-xl">
+              <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
+                    Live A4 Preview
+                  </p>
+                  <h3 className="text-xl font-bold capitalize">{docType}</h3>
+                </div>
+                <p className="text-sm text-slate-500">{session.tenant_slug}</p>
               </div>
-              <p className="text-sm text-slate-500">{session.tenant_slug}</p>
-            </div>
-            <div className="mt-6 flex justify-between text-sm">
-              <span>
-                {lineDesc} Ã— {lineQty}
-              </span>
-              <span className="font-medium">${previewSubtotal.toFixed(2)}</span>
-            </div>
-            <div className="mt-6 border-t border-slate-200 pt-4 text-sm space-y-1">
-              <div className="flex justify-between text-slate-600">
-                <span>Tax ({taxRate}%)</span>
-                <span>${(previewTotal - previewSubtotal).toFixed(2)}</span>
+              <div className="mt-6 flex justify-between text-sm">
+                <span>
+                  {lineDesc} × {lineQty}
+                </span>
+                <span className="font-medium">${previewSubtotal.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between text-base font-bold">
-                <span>Total</span>
-                <span>${previewTotal.toFixed(2)}</span>
+              <div className="mt-6 space-y-1 border-t border-slate-200 pt-4 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>Tax ({taxRate}%)</span>
+                  <span>${(previewTotal - previewSubtotal).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-base font-bold">
+                  <span>Total</span>
+                  <span>${previewTotal.toFixed(2)}</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+
+          <div className="mt-6 rounded-xl border border-[#1E2433] bg-[#131722] p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white">
+                Saved Quotes & Invoices ({invoices.length})
+              </h3>
+              {session && (
+                <button
+                  type="button"
+                  onClick={() => void loadWorkspaceData(session)}
+                  className="rounded-lg border border-[#2A3246] px-3 py-1 text-xs text-slate-200 hover:bg-[#1B2130]"
+                >
+                  Refresh
+                </button>
+              )}
+            </div>
+            {invoiceNotice && (
+              <p className="mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                {invoiceNotice}
+              </p>
+            )}
+            {invoiceError && (
+              <p className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {invoiceError}
+              </p>
+            )}
+            {invoices.length === 0 ? (
+              <p className="text-xs text-slate-400">No saved quotes or invoices yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="border-b border-[#1E2433] text-slate-400">
+                    <tr>
+                      <th className="py-2 pr-3">Number</th>
+                      <th className="py-2 pr-3">Type</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2 pr-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoices.map((inv) => (
+                      <tr key={inv.id} className="border-b border-[#1E2433]/60">
+                        <td className="py-2 pr-3 font-medium text-white">{inv.invoice_number}</td>
+                        <td className="py-2 pr-3 uppercase">{inv.doc_type}</td>
+                        <td className="py-2 pr-3">{inv.status}</td>
+                        <td className="py-2 pr-3 text-right">
+                          ${Number(inv.total ?? inv.subtotal).toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
       )}
     </AppShell>
   );

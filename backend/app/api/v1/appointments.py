@@ -101,3 +101,26 @@ async def update_appointment(
     await db.commit()
     await db.refresh(appointment)
     return appointment
+@router.delete(
+    "/{appointment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_roles("admin", "staff"))],
+)
+async def delete_appointment(
+    appointment_id: uuid.UUID,
+    tenant_id: Annotated[uuid.UUID, Depends(get_active_tenant_id)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> None:
+    appointment = (
+        await db.execute(
+            select(Appointment).where(
+                Appointment.id == appointment_id,
+                Appointment.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not appointment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Appointment not found")
+
+    await db.delete(appointment)
+    await db.commit()

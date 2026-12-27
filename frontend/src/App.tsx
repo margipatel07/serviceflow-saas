@@ -67,6 +67,50 @@ export function App() {
 
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
+  const [busyAppointmentId, setBusyAppointmentId] = useState<string | null>(null);
+  const [appointmentError, setAppointmentError] = useState<string | null>(null);
+
+  const handleConfirmAppointment = async (appointmentId: string) => {
+    if (!session) return;
+    setAppointmentError(null);
+    setBusyAppointmentId(appointmentId);
+    try {
+      const updated = await apiRequest<AppointmentItem>(
+        `/appointments/${appointmentId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'confirmed' }),
+        },
+        session
+      );
+      setAppointments((prev) =>
+        prev.map((item) => (item.id === appointmentId ? { ...item, ...updated } : item))
+      );
+    } catch (err) {
+      setAppointmentError(err instanceof Error ? err.message : 'Failed to confirm booking.');
+    } finally {
+      setBusyAppointmentId(null);
+    }
+  };
+
+  const handleDeleteAppointment = async (appointmentId: string) => {
+    if (!session) return;
+    setAppointmentError(null);
+    setBusyAppointmentId(appointmentId);
+    try {
+      await apiRequest<void>(
+        `/appointments/${appointmentId}`,
+        { method: 'DELETE' },
+        session
+      );
+      setAppointments((prev) => prev.filter((item) => item.id !== appointmentId));
+    } catch (err) {
+      setAppointmentError(err instanceof Error ? err.message : 'Failed to delete booking.');
+    } finally {
+      setBusyAppointmentId(null);
+    }
+  };
+
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
@@ -407,22 +451,50 @@ export function App() {
           </form>
 
           <div className="space-y-3 lg:col-span-2">
-            {appointments.map((appt) => (
-              <div
-                key={appt.id}
-                className="flex items-center justify-between rounded-xl border border-[#1E2433] bg-[#131722] p-4"
-              >
-                <div>
-                  <p className="text-sm font-medium text-white">{appt.title}</p>
-                  <p className="text-xs text-slate-400">
-                    {new Date(appt.starts_at).toLocaleString()}
-                  </p>
+            {appointmentError && (
+              <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {appointmentError}
+              </p>
+            )}
+            {appointments.map((appt) => {
+              const isBusy = busyAppointmentId === appt.id;
+              return (
+                <div
+                  key={appt.id}
+                  className="flex items-center justify-between gap-4 rounded-xl border border-[#1E2433] bg-[#131722] p-4"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-white">{appt.title}</p>
+                    <p className="text-xs text-slate-400">
+                      {new Date(appt.starts_at).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs text-indigo-300">
+                      {appt.status}
+                    </span>
+                    {appt.status !== 'confirmed' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleConfirmAppointment(appt.id)}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {isBusy ? 'Saving...' : 'Confirm'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleDeleteAppointment(appt.id)}
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-50"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
-                <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs text-indigo-300">
-                  {appt.status}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

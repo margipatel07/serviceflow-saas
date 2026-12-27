@@ -5,8 +5,7 @@ Multi-tenant service booking, appointment management, and quote/invoice dashboar
 ## Live Deployments
 
 - **Frontend (Vercel):** https://serviceflow-frontend-gray.vercel.app
-- **Backend API (Render):** https://serviceflow-backend-26hs.onrender.com
-- **API Docs (Swagger):** https://serviceflow-backend-26hs.onrender.com/docs
+- **Backend API Docs (Swagger):** https://serviceflow-backend-26hs.onrender.com/docs
 - **Source Code (GitHub):** https://github.com/margipatel07/serviceflow-saas
 
 ## Tech Stack
